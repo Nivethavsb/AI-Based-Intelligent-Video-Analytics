@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.pt
+*.onnx
+*.db
+
+# Local environment and editor files
+.env
+.vscode/
+*.log

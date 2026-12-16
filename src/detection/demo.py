@@ -4,6 +4,7 @@ import argparse
 import sys
 import time
 from collections import Counter
+from collections import deque
 from pathlib import Path
 
 import cv2
@@ -14,6 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.detection.detector import DEFAULT_CONF, Detector
+from src.detection.track_stats import TrackStats
 from src.video_input.video_reader import VideoReader
 
 COLORS = {"person": (0, 200, 0), "vehicle": (0, 165, 255), "animal": (255, 100, 0)}
@@ -27,6 +29,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--skip", type=int, default=1, help="Run detection on every Nth frame")
     parser.add_argument("--no-display", action="store_true", help="Do not open a display window")
     parser.add_argument("--max-frames", type=int, default=None, help="Stop after this many processed frames")
+    parser.add_argument(
+        "--track",
+        action="store_true",
+        help="Track objects with ByteTrack (tracking works best with --skip 1 or 2)",
+    )
     return parser.parse_args()
 
 
@@ -60,21 +67,40 @@ def main() -> int:
         return 1
     processed = 0
     totals = Counter()
+    track_stats = TrackStats()
+    trails: dict[tuple[str, int], deque[tuple[int, int]]] = {}
     started = time.perf_counter()
     try:
         for frame_data in reader.frames():
             if frame_data.frame_number % args.skip != 0:
                 continue
-            detections = detector.detect(frame_data.image)
+            detections = detector.track(frame_data.image) if args.track else detector.detect(frame_data.image)
             processed += 1
             totals.update(d.group for d in detections)
+            if args.track:
+                track_stats.update(detections, frame_data.timestamp_seconds)
 
             if not args.no_display:
                 shown = frame_data.image.copy()
+                if args.track:
+                    for detection in detections:
+                        if detection.track_id is None:
+                            continue
+                        x1, y1, x2, y2 = detection.box
+                        key = (detection.group, detection.track_id)
+                        points = trails.setdefault(key, deque(maxlen=30))
+                        points.append(((x1 + x2) // 2, (y1 + y2) // 2))
+                    for (group, _track_id), points in trails.items():
+                        color = COLORS[group]
+                        for point_a, point_b in zip(points, list(points)[1:]):
+                            cv2.line(shown, point_a, point_b, color, 2)
                 for detection in detections:
                     x1, y1, x2, y2 = detection.box
                     color = COLORS[detection.group]
-                    label = f"{detection.group} {detection.class_name} {detection.confidence:.2f}"
+                    if args.track and detection.track_id is not None:
+                        label = f"ID {detection.track_id} {detection.group} {detection.confidence:.2f}"
+                    else:
+                        label = f"{detection.group} {detection.class_name} {detection.confidence:.2f}"
                     cv2.rectangle(shown, (x1, y1), (x2, y2), color, 2)
                     (text_w, text_h), baseline = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 2)
                     label_y = y1 - 6
@@ -116,6 +142,23 @@ def main() -> int:
     print(f"Total detections - person: {totals['person']}, vehicle: {totals['vehicle']}, animal: {totals['animal']}")
     print(f"Elapsed seconds: {elapsed:.2f}")
     print(f"Average processing FPS: {fps:.2f}")
+    if args.track:
+        unique = track_stats.unique_counts()
+        print(
+            "Unique track IDs - "
+            + ", ".join(f"{group}: {unique.get(group, 0)}" for group in GROUPS)
+        )
+        print("Top 5 tracks:")
+        print("group | id | first seen s | last seen s | duration s | frames seen")
+        top_tracks = track_stats.top_tracks(5)
+        if not top_tracks:
+            print("No tracked IDs")
+        else:
+            for track in top_tracks:
+                print(
+                    f"{track['group']} | {track['id']} | {track['first_seen']:.2f} | "
+                    f"{track['last_seen']:.2f} | {track['duration']:.2f} | {track['frames_seen']}"
+                )
     return 0
 
 

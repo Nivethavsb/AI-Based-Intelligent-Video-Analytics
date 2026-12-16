@@ -1,0 +1,13 @@
+{
+  "zones": [
+    {
+      "name": "SMOKE TEST ONLY - lower half of frame",
+      "points": [
+        [0, 0.5],
+        [1, 0.5],
+        [1, 1],
+        [0, 1]
+      ]
+    }
+  ]
+}

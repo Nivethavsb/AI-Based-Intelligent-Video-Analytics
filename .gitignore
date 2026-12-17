@@ -10,6 +10,9 @@ env/
 *.pt
 *.onnx
 *.db
+data/*.db-wal
+data/*.db-shm
+data/exports/
 
 # Local environment and editor files
 .env

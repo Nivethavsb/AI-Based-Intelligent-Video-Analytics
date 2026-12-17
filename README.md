@@ -24,7 +24,7 @@ Python, OpenCV, NumPy, Ultralytics YOLO, Streamlit, SQLite
 ## Project Status
 - [x] Video Input (tested on two sample videos)
 - [x] Detection and Tracking (tested on sample videos; animal group and RTSP input not tested yet)
-- [ ] Rules and Risk Score
+- [x] Rules and Risk Score (tested on one sample video; loiter radius is configurable)
 - [ ] Alerts
 - [ ] Dashboard
 - [ ] Storage and Reports

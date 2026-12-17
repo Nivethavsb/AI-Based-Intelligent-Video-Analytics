@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import math
 from typing import Any
 
-from .config import RulesConfig, Zone
+from .config import RulesConfig
 
 
 @dataclass
@@ -184,16 +184,30 @@ class RulesEngine:
             reasons: list[str] = []
             if zone_name is not None:
                 triggered_rules.append("zone_intrusion")
-                reasons.append(f"{detection.group.title()} inside restricted zone '{zone_name}'")
+                zone_points = self.config.weights.get("zone_intrusion", 0)
+                reasons.append(
+                    f"{detection.group.title()} inside restricted zone '{zone_name}' (+{zone_points})"
+                )
                 if detection.group == "vehicle":
                     triggered_rules.append("vehicle_in_zone")
-                    reasons.append(f"Vehicle inside restricted zone '{zone_name}'")
+                    vehicle_points = self.config.weights.get("vehicle_in_zone", 0)
+                    reasons.append(
+                        f"Vehicle type adds extra risk in a restricted zone (+{vehicle_points})"
+                    )
             if night:
                 triggered_rules.append("night")
-                reasons.append(f"Night time ({_format_clock((_clock_to_seconds(self.config.clock_start) + time_s) % (24 * 3600))})")
+                night_points = self.config.weights.get("night", 0)
+                if self.config.night_mode == "on":
+                    reasons.append(f"Night mode forced ON (+{night_points})")
+                else:
+                    clock = _format_clock(
+                        (_clock_to_seconds(self.config.clock_start) + time_s) % (24 * 3600)
+                    )
+                    reasons.append(f"Night time ({clock}) (+{night_points})")
             if loitering:
                 triggered_rules.append("loitering")
-                reasons.append(f"Stayed in the same place for {stay_seconds:.1f} s")
+                loiter_points = self.config.weights.get("loitering", 0)
+                reasons.append(f"Stayed in the same place for {stay_seconds:.1f} s (+{loiter_points})")
 
             score = min(
                 self.config.max_score,

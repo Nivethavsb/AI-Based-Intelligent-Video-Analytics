@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.rules.config import load_zones
+from src.rules.config import load_zones, validate_polygon
 
 
 MAX_WIDTH = 1280
@@ -65,7 +65,7 @@ def read_frame_at(source: str, time_s: float):
     return frame
 
 
-def draw_overlay(frame, points, title):
+def draw_overlay(frame, points, title, problems=None):
     shown = frame.copy()
     if len(points) >= 3:
         overlay = shown.copy()
@@ -82,6 +82,10 @@ def draw_overlay(frame, points, title):
     cv2.rectangle(shown, (0, 0), (shown.shape[1], 58), (0, 0, 0), -1)
     cv2.putText(shown, title, (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 1)
     cv2.putText(shown, "Left click: point | u: undo | c: clear | s: save | q: quit", (10, 47), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 1)
+    if problems:
+        cv2.rectangle(shown, (0, 60), (shown.shape[1], 60 + min(4, len(problems)) * 22 + 8), (0, 0, 0), -1)
+        for index, problem in enumerate(problems[:4]):
+            cv2.putText(shown, f"Invalid: {problem}", (10, 82 + index * 22), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1)
     return shown
 
 
@@ -99,23 +103,41 @@ def main() -> int:
 
     display_frame, scale = fit_frame(frame)
     points = []
+    problems = []
 
     def on_mouse(event, x, y, _flags, _userdata):
         if event == cv2.EVENT_LBUTTONDOWN:
+            if points:
+                previous_x, previous_y = points[-1]
+                normalized_distance = (
+                    ((x - previous_x) / display_frame.shape[1]) ** 2
+                    + ((y - previous_y) / display_frame.shape[0]) ** 2
+                ) ** 0.5
+                if normalized_distance <= 0.001:
+                    return
             points.append((x, y))
 
     cv2.namedWindow(WINDOW_NAME)
     cv2.setMouseCallback(WINDOW_NAME, on_mouse)
     while True:
-        cv2.imshow(WINDOW_NAME, draw_overlay(display_frame, points, f"{args.name} | frame time {args.time:.2f}s"))
+        cv2.imshow(WINDOW_NAME, draw_overlay(display_frame, points, f"{args.name} | frame time {args.time:.2f}s", problems))
         key = cv2.waitKey(30) & 0xFF
         if key == ord("u") and points:
             points.pop()
+            problems = []
         elif key == ord("c"):
             points.clear()
+            problems = []
         elif key == ord("s"):
-            if len(points) < 3:
-                print("At least 3 points are required before saving.")
+            normalized = [
+                (round(x / display_frame.shape[1], 4), round(y / display_frame.shape[0], 4))
+                for x, y in points
+            ]
+            problems = validate_polygon(normalized)
+            if problems:
+                print("Zone is invalid:")
+                for problem in problems:
+                    print(f"- {problem}")
                 continue
             zones = []
             if args.append and output.exists():
@@ -124,11 +146,7 @@ def main() -> int:
                 except (OSError, ValueError) as exc:
                     print(f"Error: Could not append to zones file: {exc}")
                     continue
-            normalized = [
-                [round(x / display_frame.shape[1], 4), round(y / display_frame.shape[0], 4)]
-                for x, y in points
-            ]
-            zones.append({"name": args.name, "points": normalized})
+            zones.append({"name": args.name, "points": [list(point) for point in normalized]})
             output.parent.mkdir(parents=True, exist_ok=True)
             payload = {"zones": zones}
             output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")

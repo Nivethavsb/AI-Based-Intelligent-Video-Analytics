@@ -34,6 +34,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--night", choices=("auto", "on", "off"), default="auto")
     parser.add_argument("--clock-start", default="22:00")
     parser.add_argument("--loiter-seconds", type=float, default=20.0)
+    parser.add_argument("--loiter-radius", type=float, default=RulesConfig().loiter_radius_frac)
     parser.add_argument("--conf", type=float, default=0.4)
     parser.add_argument("--skip", type=int, default=1)
     parser.add_argument("--no-display", action="store_true")
@@ -94,6 +95,9 @@ def main() -> int:
     if args.loiter_seconds < 0:
         print("Error: --loiter-seconds cannot be negative.")
         return 1
+    if not 0.005 <= args.loiter_radius <= 0.5:
+        print("Error: --loiter-radius must be between 0.005 and 0.5.")
+        return 1
     if args.max_frames is not None and args.max_frames < 1:
         print("Error: --max-frames must be at least 1.")
         return 1
@@ -118,10 +122,17 @@ def main() -> int:
         print(f"Error: {exc}")
         return 1
 
-    config = RulesConfig(zones=zones, night_mode=args.night, clock_start=args.clock_start, loiter_seconds=args.loiter_seconds)
+    config = RulesConfig(
+        zones=zones,
+        night_mode=args.night,
+        clock_start=args.clock_start,
+        loiter_seconds=args.loiter_seconds,
+        loiter_radius_frac=args.loiter_radius,
+    )
     engine = RulesEngine(config)
     engine.reset()
     stats = {"levels": defaultdict(int), "tracks": {}}
+    highest_event: RuleEvent | None = None
     processed = 0
     started = time.perf_counter()
     try:
@@ -133,6 +144,9 @@ def main() -> int:
             detections = detector.track(frame)
             events = engine.process(detections, frame_data.timestamp_seconds, frame_size)
             update_event_stats(stats, events)
+            for event in events:
+                if highest_event is None or event.score > highest_event.score:
+                    highest_event = event
             processed += 1
 
             if not args.no_display:
@@ -175,6 +189,13 @@ def main() -> int:
     print(f"Frames processed: {processed}")
     print(f"Elapsed seconds: {elapsed:.2f}")
     print(f"Average processing FPS: {average_fps:.2f}")
+    print("Settings used:")
+    print(f"night mode: {args.night}")
+    print(f"clock start: {args.clock_start}")
+    print(f"loiter seconds: {args.loiter_seconds}")
+    print(f"loiter radius: {args.loiter_radius}")
+    print(f"conf: {args.conf}")
+    print(f"skip: {args.skip}")
     print(f"Frames with LOW events: {stats['levels']['LOW']}")
     print(f"Frames with MEDIUM events: {stats['levels']['MEDIUM']}")
     print(f"Frames with HIGH events: {stats['levels']['HIGH']}")
@@ -187,6 +208,17 @@ def main() -> int:
     print("Top 5 tracks by maximum score:")
     for (track_id, group), track in rows[:5]:
         print(f"{track_id} | {group} | {track['max_score']} | {track['level']}")
+    print("Highest-score event of the run:")
+    if highest_event is None:
+        print("No rule event")
+    else:
+        print(f"time: {highest_event.time_s:.2f}")
+        print(f"track id: {highest_event.track_id}")
+        print(f"group: {highest_event.group}")
+        print(f"score: {highest_event.score}")
+        print(f"level: {highest_event.level}")
+        for reason in highest_event.reasons:
+            print(f"reason: {reason}")
     return 0
 
 

@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from src.rules.config import RulesConfig, Zone, load_zones
+from src.rules.config import RulesConfig, Zone, load_zones, validate_polygon
 from src.rules.engine import RulesEngine, foot_point, is_night, level_for, point_in_polygon
 
 
@@ -116,6 +116,56 @@ class RulesTests(unittest.TestCase):
             too_few.write_text(json.dumps({"zones": [{"name": "A", "points": [[0, 0], [1, 0]]}]}), encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_zones(too_few)
+
+    def test_validate_polygon_shapes(self):
+        self.assertEqual(validate_polygon([(0, 0), (1, 0), (1, 1), (0, 1)]), [])
+        self.assertTrue(any("self-intersection" in problem for problem in validate_polygon([(0, 0), (1, 1), (0, 1), (1, 0)])))
+        self.assertTrue(any("repeated" in problem or "consecutive" in problem for problem in validate_polygon([(0, 0), (1, 0), (1, 0), (0, 1)])))
+        self.assertTrue(any("area" in problem for problem in validate_polygon([(0, 0), (0.5, 0.5), (1, 1)])))
+        self.assertTrue(any("fewer than 3" in problem for problem in validate_polygon([(0, 0), (1, 0)])))
+        self.assertTrue(any("outside" in problem for problem in validate_polygon([(-0.1, 0), (1, 0), (1, 1)])))
+        concave = [(0, 0), (1, 0), (1, 0.25), (0.25, 0.25), (0.25, 1), (0, 1)]
+        self.assertEqual(validate_polygon(concave), [])
+
+    def test_load_zones_rejects_self_intersection(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "bow_tie.json"
+            path.write_text(json.dumps({"zones": [{"name": "Bow Tie", "points": [[0, 0], [1, 1], [0, 1], [1, 0]]}]}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Bow Tie.*self-intersection"):
+                load_zones(path)
+
+    def test_vehicle_reasons_are_distinct_and_have_points(self):
+        config = RulesConfig(zones=[ZONE], night_mode="off")
+        event = RulesEngine(config).process([FakeDetection("vehicle", (450, 400, 550, 600), 2)], 0, FRAME_SIZE)[0]
+        self.assertEqual(len(event.reasons), 2)
+        self.assertNotEqual(event.reasons[0], event.reasons[1])
+        self.assertTrue(event.reasons[0].endswith("(+40)"))
+        self.assertTrue(event.reasons[1].endswith("(+10)"))
+
+    def test_night_reason_on_has_no_clock_and_auto_has_clock(self):
+        detection = FakeDetection("person", (0, 0, 100, 100), 1)
+        forced = RulesEngine(RulesConfig(night_mode="on")).process([detection], 0, FRAME_SIZE)[0]
+        self.assertIn("Night mode forced ON (+25)", forced.reasons)
+        self.assertNotIn("22:00", forced.reasons[0])
+        auto_config = RulesConfig(night_mode="auto", clock_start="23:30")
+        auto = RulesEngine(auto_config).process([detection], 0, FRAME_SIZE)[0]
+        self.assertIn("Night time (23:30) (+25)", auto.reasons)
+
+    def test_loiter_radius_controls_drifting_track(self):
+        def detection_at(second):
+            left = 150 + 30 * second
+            return FakeDetection("person", (left, 100, left + 100, 200), 4)
+
+        default_engine = RulesEngine(RulesConfig(night_mode="off", loiter_seconds=2, loiter_radius_frac=0.05))
+        default_engine.process([detection_at(0)], 0, FRAME_SIZE)
+        default_engine.process([detection_at(1)], 1, FRAME_SIZE)
+        self.assertEqual(default_engine.process([detection_at(2)], 2, FRAME_SIZE), [])
+
+        larger_engine = RulesEngine(RulesConfig(night_mode="off", loiter_seconds=2, loiter_radius_frac=0.10))
+        larger_engine.process([detection_at(0)], 0, FRAME_SIZE)
+        larger_engine.process([detection_at(1)], 1, FRAME_SIZE)
+        event = larger_engine.process([detection_at(2)], 2, FRAME_SIZE)[0]
+        self.assertIn("loitering", event.rules)
 
 
 if __name__ == "__main__":

@@ -15,3 +15,5 @@ env/
 .env
 .vscode/
 *.log
+data/snapshots/
+data/alerts/

@@ -27,7 +27,7 @@ Python, OpenCV, NumPy, Ultralytics YOLO, Streamlit, SQLite
 - [x] Rules and Risk Score (tested on one sample video; loiter radius is configurable)
 - [x] Alerts (tested on one sample video; snapshots are saved locally)
 - [ ] Dashboard
-- [ ] Storage and Reports
+- [x] Storage and Reports (command-line report and CSV export; dashboard report pending)
 
 ## Setup
 ```

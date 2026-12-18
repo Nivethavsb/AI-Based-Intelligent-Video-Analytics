@@ -26,7 +26,7 @@ Python, OpenCV, NumPy, Ultralytics YOLO, Streamlit, SQLite
 - [x] Detection and Tracking (tested on sample videos; animal group and RTSP input not tested yet)
 - [x] Rules and Risk Score (tested on one sample video; loiter radius is configurable)
 - [x] Alerts (tested on one sample video; snapshots are saved locally)
-- [ ] Dashboard
+- [x] Dashboard (alerts overview, filters, snapshots, camera summary from saved alerts, CSV download, JSONL import; live video not implemented).
 - [x] Storage and Reports (command-line report and CSV export; dashboard report pending)
 
 ## Setup
